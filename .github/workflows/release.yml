@@ -103,6 +103,51 @@ jobs:
         with:
           tool: trunk,tauri-cli
 
+      - name: Configure Gradle Maven mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          def addMirrorFirst = { repoHandler, boolean includePluginPortal ->
+              def wasEmpty = repoHandler.isEmpty()
+              if (repoHandler.findByName("GoogleMavenCentralMirror") == null) {
+                  def m = repoHandler.maven {
+                      name = "GoogleMavenCentralMirror"
+                      url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+                  }
+                  repoHandler.remove(m)
+                  repoHandler.addFirst(m)
+              }
+              if (repoHandler.findByName("Google") == null) {
+                  def g = repoHandler.google()
+                  repoHandler.remove(g)
+                  repoHandler.addFirst(g)
+              }
+              if (includePluginPortal && wasEmpty) {
+                  repoHandler.gradlePluginPortal()
+              }
+              repoHandler.all { repo ->
+                  if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
+                      def u = repo.url.toString()
+                      if (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2")) {
+                          repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+                      }
+                  }
+              }
+          }
+
+          beforeSettings { settings ->
+              addMirrorFirst(settings.pluginManagement.repositories, true)
+              addMirrorFirst(settings.dependencyResolutionManagement.repositories, false)
+          }
+
+          allprojects {
+              buildscript {
+                  addMirrorFirst(repositories, true)
+              }
+              addMirrorFirst(repositories, false)
+          }
+          EOF
+
       - name: Build Android APK
         env:
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865
