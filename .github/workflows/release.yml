@@ -48,6 +48,9 @@ jobs:
         with:
           tool: trunk
 
+      - name: Build WASM UI
+        run: trunk build --release --config crates/ui/Trunk.toml
+
       - name: Run Rust tests
         run: cargo test -p gphotos-core -p gphotos-android-companion -p gphotos-sync
 

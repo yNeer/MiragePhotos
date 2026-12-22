@@ -5,6 +5,4 @@ crates/ui/dist/
 *.db-shm
 *.db-wal
 .DS_Store
-src-tauri/gen/android/app/build/
-src-tauri/gen/android/.gradle/
-src-tauri/gen/android/local.properties
+src-tauri/gen/android/
