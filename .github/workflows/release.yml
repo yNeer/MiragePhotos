@@ -156,6 +156,19 @@ jobs:
           if [ ! -d "gen/android" ]; then
             cargo tauri android init --ci
           fi
+          MANIFEST="gen/android/app/src/main/AndroidManifest.xml"
+          python3 -c '
+          p = "'"$MANIFEST"'"
+          s = open(p).read()
+          perms = """    <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+              <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />"""
+          if "android.permission.CAMERA" not in s:
+              s = s.replace("<uses-permission android:name=\"android.permission.INTERNET\" />", "<uses-permission android:name=\"android.permission.INTERNET\" />\n" + perms)
+          s = s.replace("android:usesCleartextTraffic=\"${usesCleartextTraffic}\"", "android:usesCleartextTraffic=\"true\"")
+          open(p, "w").write(s)
+          '
           cargo tauri android build --apk --target aarch64
 
       - name: Sign Android APK

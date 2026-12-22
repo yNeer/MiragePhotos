@@ -1,7 +1,7 @@
 use chrono::Utc;
 use gphotos_core::{
-    FolderTransferStats, MediaFilter, MediaItem, MediaKind, MediaQueryResult, StorageTier,
-    ThemePreference, TierCounts, DISCLAIMER_VERSION,
+    AppMode, FolderTransferStats, MediaFilter, MediaItem, MediaKind, MediaQueryResult,
+    StorageTier, ThemePreference, TierCounts, DISCLAIMER_VERSION,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
@@ -155,6 +155,24 @@ impl Database {
             ThemePreference::Dark => "dark",
         };
         self.set_setting("theme", val)
+    }
+
+    pub fn get_app_mode(&self) -> Result<AppMode, DbError> {
+        let raw = self.get_setting("app_mode")?;
+        Ok(match raw.as_deref() {
+            Some("standalone") => AppMode::Standalone,
+            Some("sync_with_pc") => AppMode::SyncWithPc,
+            _ => AppMode::Unset,
+        })
+    }
+
+    pub fn set_app_mode(&self, mode: &AppMode) -> Result<(), DbError> {
+        let val = match mode {
+            AppMode::Unset => "unset",
+            AppMode::Standalone => "standalone",
+            AppMode::SyncWithPc => "sync_with_pc",
+        };
+        self.set_setting("app_mode", val)
     }
 
     pub fn get_indexed_count(&self) -> Result<u64, DbError> {

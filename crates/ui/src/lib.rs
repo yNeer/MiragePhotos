@@ -5,7 +5,8 @@ mod tauri_ipc;
 use components::about::AboutTab;
 use components::disclaimer::DisclaimerGate;
 use components::nav::{NavTab, NavigationShell};
-use gphotos_core::{AppStateSnapshot, ThemePreference};
+use components::onboarding::OnboardingGate;
+use gphotos_core::{AppMode, AppStateSnapshot, ThemePreference};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use pages::photos::PhotosPage;
@@ -31,6 +32,7 @@ pub fn App() -> impl IntoView {
     let (app_state, set_app_state) = signal::<Option<AppStateSnapshot>>(None);
     let (active_tab, set_active_tab) = signal(NavTab::Photos);
     let (search_query, set_search_query) = signal(String::new());
+    let (open_scanner_on_sync, set_open_scanner_on_sync) = signal(false);
     let (busy, set_busy) = signal(false);
     let (error_msg, set_error_msg) = signal::<Option<String>>(None);
 
@@ -51,7 +53,6 @@ pub fn App() -> impl IntoView {
         });
     };
 
-    // Initial state load on mount
     Effect::new(move |_| {
         refresh_state();
     });
@@ -69,6 +70,29 @@ pub fn App() -> impl IntoView {
             }
             set_busy.set(false);
         });
+    });
+
+    let on_select_mode = Callback::new(move |mode: AppMode| {
+        set_busy.set(true);
+        let go_sync = mode == AppMode::SyncWithPc;
+        spawn_local(async move {
+            match tauri_ipc::set_app_mode(mode).await {
+                Ok(snapshot) => {
+                    set_app_state.set(Some(snapshot));
+                    set_error_msg.set(None);
+                    if go_sync {
+                        set_active_tab.set(NavTab::Sync);
+                    }
+                }
+                Err(e) => set_error_msg.set(Some(e)),
+            }
+            set_busy.set(false);
+        });
+    });
+
+    let on_open_scanner = Callback::new(move |_: ()| {
+        set_open_scanner_on_sync.set(true);
+        set_active_tab.set(NavTab::Sync);
     });
 
     let on_open_browser = Callback::new(move |_: ()| {
@@ -130,6 +154,19 @@ pub fn App() -> impl IntoView {
                 })
             }}
 
+            {move || {
+                app_state.get().filter(|s| s.disclaimer_accepted && s.app_mode == AppMode::Unset).map(|s| {
+                    view! {
+                        <OnboardingGate
+                            is_mobile=s.is_mobile
+                            on_select_mode=on_select_mode
+                            on_open_scanner=on_open_scanner
+                            busy=busy
+                        />
+                    }
+                })
+            }}
+
             <NavigationShell active_tab=active_tab set_active_tab=set_active_tab />
 
             <main class="main-container">
@@ -157,7 +194,7 @@ pub fn App() -> impl IntoView {
                             match app_state.get() {
                                 Some(s) if s.google_session_detected => "Connected",
                                 Some(s) if s.webview_open => "Browser Open",
-                                Some(_) => "Offline",
+                                Some(_) => "Ready",
                                 None => "Loading...",
                             }
                         }}
@@ -181,9 +218,18 @@ pub fn App() -> impl IntoView {
                             busy=busy
                         />
                     }.into_any(),
-                    NavTab::Sync => view! { <SyncPage /> }.into_any(),
+                    NavTab::Sync => view! {
+                        <SyncPage
+                            initial_scanner=open_scanner_on_sync
+                            set_initial_scanner=set_open_scanner_on_sync
+                        />
+                    }.into_any(),
                     NavTab::Settings => view! {
-                        <SettingsPage state=app_state on_theme_change=on_theme_change />
+                        <SettingsPage
+                            state=app_state
+                            on_theme_change=on_theme_change
+                            on_mode_change=on_select_mode
+                        />
                     }.into_any(),
                     NavTab::About => view! { <AboutTab state=app_state /> }.into_any(),
                 }}

@@ -81,16 +81,33 @@ pub enum ThemePreference {
     Dark,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AppMode {
+    Unset,
+    Standalone,
+    SyncWithPc,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppStateSnapshot {
     pub disclaimer_accepted: bool,
     pub disclaimer_accepted_at: Option<String>,
+    pub app_mode: AppMode,
+    pub is_mobile: bool,
     pub theme: ThemePreference,
     pub webview_open: bool,
     pub google_session_detected: bool,
     pub google_account_hint: Option<String>,
     pub profile_dir: String,
     pub indexed_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiscoveredDesktop {
+    pub device_name: String,
+    pub ip: String,
+    pub port: u16,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

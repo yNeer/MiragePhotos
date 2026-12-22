@@ -7,8 +7,9 @@ use crate::downloader::DownloadManager;
 use crate::sync_server::SyncServerManager;
 use chrono::Utc;
 use gphotos_core::{
-    AppStateSnapshot, DownloadQueueSnapshot, DuplicateMatch, MediaFilter, MediaItem, MediaKind,
-    MediaQueryResult, StorageTier, SyncServerStatus, ThemePreference,
+    AppMode, AppStateSnapshot, DiscoveredDesktop, DownloadQueueSnapshot, DuplicateMatch,
+    MediaFilter, MediaItem, MediaKind, MediaQueryResult, StorageTier, SyncServerStatus,
+    ThemePreference,
 };
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -30,6 +31,7 @@ pub fn get_app_state(
         .db
         .is_disclaimer_accepted()
         .map_err(|e| e.to_string())?;
+    let app_mode = state.db.get_app_mode().map_err(|e| e.to_string())?;
     let theme = state.db.get_theme().map_err(|e| e.to_string())?;
     let indexed_count = state.db.get_indexed_count().map_err(|e| e.to_string())?;
     let browser = state
@@ -41,6 +43,8 @@ pub fn get_app_state(
     Ok(AppStateSnapshot {
         disclaimer_accepted,
         disclaimer_accepted_at,
+        app_mode,
+        is_mobile: cfg!(target_os = "android"),
         theme,
         webview_open: browser.webview_open,
         google_session_detected: browser.google_session_detected,
@@ -56,6 +60,16 @@ pub fn accept_disclaimer(
     state: State<'_, SharedAppState>,
 ) -> Result<AppStateSnapshot, String> {
     state.db.accept_disclaimer().map_err(|e| e.to_string())?;
+    get_app_state(app, state)
+}
+
+#[tauri::command]
+pub fn set_app_mode(
+    mode: AppMode,
+    app: AppHandle,
+    state: State<'_, SharedAppState>,
+) -> Result<AppStateSnapshot, String> {
+    state.db.set_app_mode(&mode).map_err(|e| e.to_string())?;
     get_app_state(app, state)
 }
 
@@ -286,4 +300,33 @@ pub async fn mobile_pair_and_pull(
         downloaded,
         skipped
     ))
+}
+
+#[tauri::command]
+pub async fn discover_desktops() -> Result<Vec<DiscoveredDesktop>, String> {
+    tokio::task::spawn_blocking(|| {
+        let daemon = mdns_sd::ServiceDaemon::new().map_err(|e| e.to_string())?;
+        let receiver = daemon
+            .browse("_miragephotos._tcp.local.")
+            .map_err(|e| e.to_string())?;
+        let mut found = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            if let Ok(mdns_sd::ServiceEvent::ServiceResolved(info)) =
+                receiver.recv_timeout(std::time::Duration::from_millis(250))
+            {
+                if let Some(ip) = info.get_addresses_v4().into_iter().next() {
+                    found.push(DiscoveredDesktop {
+                        device_name: info.get_hostname().trim_end_matches('.').to_string(),
+                        ip: ip.to_string(),
+                        port: info.get_port(),
+                    });
+                }
+            }
+        }
+        let _ = daemon.shutdown();
+        Ok(found)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

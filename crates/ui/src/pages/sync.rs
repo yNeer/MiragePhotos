@@ -1,15 +1,32 @@
+use crate::components::qr_scanner::QrScannerModal;
 use crate::tauri_ipc;
-use gphotos_core::SyncServerStatus;
+use gphotos_core::{DiscoveredDesktop, SyncServerStatus};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 #[component]
-pub fn SyncPage() -> impl IntoView {
+pub fn SyncPage(
+    #[prop(optional)] initial_scanner: Option<ReadSignal<bool>>,
+    #[prop(optional)] set_initial_scanner: Option<WriteSignal<bool>>,
+) -> impl IntoView {
     let (status, set_status) = signal::<Option<SyncServerStatus>>(None);
     let (busy, set_busy) = signal(false);
     let (err_msg, set_err_msg) = signal::<Option<String>>(None);
     let (qr_input, set_qr_input) = signal(String::new());
     let (mobile_sync_msg, set_mobile_sync_msg) = signal::<Option<String>>(None);
+    let (scanner_open, set_scanner_open) = signal(false);
+    let (discovered, set_discovered) = signal::<Vec<DiscoveredDesktop>>(Vec::new());
+
+    Effect::new(move |_| {
+        if let Some(sig) = initial_scanner {
+            if sig.get() {
+                set_scanner_open.set(true);
+                if let Some(setter) = set_initial_scanner {
+                    setter.set(false);
+                }
+            }
+        }
+    });
 
     let refresh_status = move || {
         spawn_local(async move {
@@ -22,6 +39,20 @@ pub fn SyncPage() -> impl IntoView {
     Effect::new(move |_| {
         refresh_status();
     });
+
+    let pair_and_pull = move |payload: String| {
+        set_busy.set(true);
+        spawn_local(async move {
+            match tauri_ipc::mobile_pair_and_pull(payload).await {
+                Ok(msg) => {
+                    set_mobile_sync_msg.set(Some(msg));
+                    set_err_msg.set(None);
+                }
+                Err(e) => set_err_msg.set(Some(e)),
+            }
+            set_busy.set(false);
+        });
+    };
 
     let on_connect_phone = move |_| {
         set_busy.set(true);
@@ -60,12 +91,41 @@ pub fn SyncPage() -> impl IntoView {
         });
     };
 
+    let on_discover_lan = move |_| {
+        set_busy.set(true);
+        spawn_local(async move {
+            match tauri_ipc::discover_desktops().await {
+                Ok(list) => {
+                    if list.is_empty() {
+                        set_err_msg.set(Some("No Desktop MiragePhotos server found on local Wi-Fi yet. Ensure \"Connect Phone\" is active on Desktop.".into()));
+                    } else {
+                        set_err_msg.set(None);
+                    }
+                    set_discovered.set(list);
+                }
+                Err(e) => set_err_msg.set(Some(e)),
+            }
+            set_busy.set(false);
+        });
+    };
+
     view! {
         <div class="page-content">
+            {move || scanner_open.get().then(|| view! {
+                <QrScannerModal
+                    on_scanned=Callback::new(move |val: String| {
+                        set_scanner_open.set(false);
+                        set_qr_input.set(val.clone());
+                        pair_and_pull(val);
+                    })
+                    on_close=Callback::new(move |_: ()| set_scanner_open.set(false))
+                />
+            })}
+
             <div>
                 <h1 class="page-title">"Desktop ↔ Android Sync"</h1>
                 <p class="page-subtitle">
-                    "Pair your Android companion app over local Wi-Fi using axum, mDNS discovery, and a one-time QR token."
+                    "Pair your Android phone with Desktop over local Wi-Fi using QR code scanning or mDNS discovery."
                 </p>
             </div>
 
@@ -74,9 +134,73 @@ pub fn SyncPage() -> impl IntoView {
             <div class="m3-card elevated">
                 <div class="card-header">
                     <div>
-                        <h2 class="card-title">"Wireless QR Pairing"</h2>
+                        <h2 class="card-title">"Mobile Companion Client (Scan & Sync)"</h2>
                         <p class="page-subtitle">
-                            "Zero cloud upload—transfers run directly at full local Wi-Fi speed."
+                            "Scan the Desktop QR code with your camera, auto-discover on Wi-Fi, or paste the pairing JSON."
+                        </p>
+                    </div>
+                </div>
+
+                <div class="btn-row">
+                    <button
+                        class="m3-btn filled"
+                        disabled=move || busy.get()
+                        on:click=move |_| set_scanner_open.set(true)
+                    >
+                        "Scan QR Code (Camera)"
+                    </button>
+                    <button
+                        class="m3-btn tonal"
+                        disabled=move || busy.get()
+                        on:click=on_discover_lan
+                    >
+                        "Find Desktop on Wi-Fi"
+                    </button>
+                </div>
+
+                {move || (!discovered.get().is_empty()).then(|| view! {
+                    <div class="folder-list">
+                        {discovered.get().into_iter().map(|d| {
+                            let host = format!("{}:{}", d.ip, d.port);
+                            view! {
+                                <div class="folder-row">
+                                    <strong>{d.device_name}</strong>
+                                    <span>{host}</span>
+                                </div>
+                            }
+                        }).collect_view()}
+                    </div>
+                })}
+
+                <div class="search-pill" style="max-width: 100%;">
+                    <input
+                        class="search-input"
+                        type="text"
+                        placeholder=r#"{"ip":"192.168.1.x","port":...,"token":"...","device_name":"..."}"#
+                        prop:value=move || qr_input.get()
+                        on:input=move |ev| set_qr_input.set(event_target_value(&ev))
+                    />
+                </div>
+                <div class="btn-row">
+                    <button
+                        class="m3-btn outlined"
+                        disabled=move || busy.get() || qr_input.get().trim().is_empty()
+                        on:click=move |_| pair_and_pull(qr_input.get())
+                    >
+                        "Pair & Pull from Desktop"
+                    </button>
+                </div>
+                {move || mobile_sync_msg.get().map(|m| view! {
+                    <div class="status-chip connected">{m}</div>
+                })}
+            </div>
+
+            <div class="m3-card">
+                <div class="card-header">
+                    <div>
+                        <h2 class="card-title">"Desktop Sync Host (QR Server)"</h2>
+                        <p class="page-subtitle">
+                            "Run this on Windows/Linux to display the QR code for your phone."
                         </p>
                     </div>
                     <div class="btn-row">
@@ -95,8 +219,8 @@ pub fn SyncPage() -> impl IntoView {
                                 </>
                             }.into_any(),
                             _ => view! {
-                                <button class="m3-btn filled" disabled=move || busy.get() on:click=on_connect_phone>
-                                    "Connect Phone"
+                                <button class="m3-btn tonal" disabled=move || busy.get() on:click=on_connect_phone>
+                                    "Start Desktop Host"
                                 </button>
                             }.into_any(),
                         }}
@@ -132,18 +256,6 @@ pub fn SyncPage() -> impl IntoView {
                         </div>
                     </div>
                 })}
-            </div>
-
-            <div class="m3-card">
-                <div class="card-header">
-                    <h2 class="card-title">"Transfer Tracking Dashboard"</h2>
-                    <span class="status-chip">
-                        {move || {
-                            let speed = status.get().map(|s| s.speed_bytes_per_sec).unwrap_or(0);
-                            format!("{:.1} KB/s", speed as f64 / 1024.0)
-                        }}
-                    </span>
-                </div>
 
                 <div class="folder-list">
                     {move || {
@@ -151,7 +263,7 @@ pub fn SyncPage() -> impl IntoView {
                         if folders.is_empty() {
                             view! {
                                 <p class="page-subtitle">
-                                    "Start the sync server after downloading photos to see folder-by-folder transfer progress."
+                                    "Start the sync host on Desktop after downloading photos to see folder-by-folder transfer progress."
                                 </p>
                             }.into_any()
                         } else {
@@ -165,51 +277,6 @@ pub fn SyncPage() -> impl IntoView {
                         }
                     }}
                 </div>
-            </div>
-
-            <div class="m3-card">
-                <div class="card-header">
-                    <div>
-                        <h2 class="card-title">"Mobile Companion Client (Pair & Pull)"</h2>
-                        <p class="page-subtitle">
-                            "Paste or scan the Desktop QR payload JSON to pull folders over local Wi-Fi."
-                        </p>
-                    </div>
-                </div>
-                <div class="search-pill" style="max-width: 100%;">
-                    <input
-                        class="search-input"
-                        type="text"
-                        placeholder=r#"{"ip":"192.168.1.x","port":...,"token":"...","device_name":"..."}"#
-                        prop:value=move || qr_input.get()
-                        on:input=move |ev| set_qr_input.set(event_target_value(&ev))
-                    />
-                </div>
-                <div class="btn-row">
-                    <button
-                        class="m3-btn filled"
-                        disabled=move || busy.get() || qr_input.get().trim().is_empty()
-                        on:click=move |_| {
-                            let payload = qr_input.get();
-                            set_busy.set(true);
-                            spawn_local(async move {
-                                match tauri_ipc::mobile_pair_and_pull(payload).await {
-                                    Ok(msg) => {
-                                        set_mobile_sync_msg.set(Some(msg));
-                                        set_err_msg.set(None);
-                                    }
-                                    Err(e) => set_err_msg.set(Some(e)),
-                                }
-                                set_busy.set(false);
-                            });
-                        }
-                    >
-                        "Pair & Sync from Desktop"
-                    </button>
-                </div>
-                {move || mobile_sync_msg.get().map(|m| view! {
-                    <div class="status-chip connected">{m}</div>
-                })}
             </div>
         </div>
     }

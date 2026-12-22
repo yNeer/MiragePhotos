@@ -188,3 +188,23 @@ pub async fn mobile_pair_and_pull(qr_json: String) -> Result<String, String> {
         .map_err(format_js_error)?;
     serde_wasm_bindgen::from_value(res).map_err(|e| e.to_string())
 }
+
+#[derive(Serialize)]
+struct SetAppModeArgs {
+    mode: gphotos_core::AppMode,
+}
+
+pub async fn set_app_mode(mode: gphotos_core::AppMode) -> Result<AppStateSnapshot, String> {
+    let args = serde_wasm_bindgen::to_value(&SetAppModeArgs { mode }).map_err(|e| e.to_string())?;
+    let res = invoke("set_app_mode", args)
+        .await
+        .map_err(format_js_error)?;
+    serde_wasm_bindgen::from_value(res).map_err(|e| e.to_string())
+}
+
+pub async fn discover_desktops() -> Result<Vec<gphotos_core::DiscoveredDesktop>, String> {
+    let res = invoke("discover_desktops", JsValue::UNDEFINED)
+        .await
+        .map_err(format_js_error)?;
+    serde_wasm_bindgen::from_value(res).map_err(|e| e.to_string())
+}

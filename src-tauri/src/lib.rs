@@ -36,6 +36,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_app_state,
             commands::accept_disclaimer,
+            commands::set_app_mode,
             commands::set_theme,
             commands::open_google_photos_webview,
             commands::close_google_photos_webview,
@@ -52,6 +53,7 @@ pub fn run() {
             commands::get_sync_status,
             commands::set_sync_paused,
             commands::mobile_pair_and_pull,
+            commands::discover_desktops,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MiragePhotos Tauri application");

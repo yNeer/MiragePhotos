@@ -111,85 +111,96 @@ pub fn open_isolated_browser(
     app: &AppHandle,
     session_state: Arc<Mutex<BrowserSessionState>>,
 ) -> Result<(), String> {
-    if let Some(existing) = app.get_webview_window(GOOGLE_PHOTOS_WINDOW_LABEL) {
-        existing.show().map_err(|e| e.to_string())?;
-        existing.set_focus().map_err(|e| e.to_string())?;
-        if let Ok(mut s) = session_state.lock() {
-            s.webview_open = true;
+    #[cfg(target_os = "android")]
+    {
+        let parsed_url: url::Url = GOOGLE_PHOTOS_URL
+            .parse()
+            .map_err(|e: url::ParseError| e.to_string())?;
+        if let Some(main_win) = app.get_webview_window("main") {
+            main_win.navigate(parsed_url).map_err(|e| e.to_string())?;
+            if let Ok(mut s) = session_state.lock() {
+                s.webview_open = true;
+            }
+            return Ok(());
         }
-        return Ok(());
+        return Err("Main WebView not available on Android.".to_string());
     }
-
-    let profile_dir = isolated_profile_dir(app);
-    let parsed_url: url::Url = GOOGLE_PHOTOS_URL
-        .parse()
-        .map_err(|e: url::ParseError| e.to_string())?;
-
-    let app_for_load = app.clone();
-    let state_for_load = Arc::clone(&session_state);
-    let state_for_close = Arc::clone(&session_state);
-    let app_for_close = app.clone();
-
-    let mut builder = WebviewWindowBuilder::new(
-        app,
-        GOOGLE_PHOTOS_WINDOW_LABEL,
-        WebviewUrl::External(parsed_url),
-    )
-    .title("Google Photos — Isolated Session");
 
     #[cfg(not(target_os = "android"))]
     {
-        builder = builder
-            .inner_size(1160.0, 800.0)
-            .min_inner_size(480.0, 600.0)
-            .data_directory(profile_dir);
-    }
-
-    let window = builder
-        .initialization_script(BRIDGE_JS)
-    .on_page_load(move |_webview, payload| {
-        if let PageLoadEvent::Finished = payload.event() {
-            let url_str = payload.url().to_string();
-            let is_photos = url_str.starts_with("https://photos.google.com");
-            let is_login = url_str.contains("accounts.google.com");
-            let logged_in = is_photos && !is_login;
-
-            if let Ok(mut s) = state_for_load.lock() {
+        if let Some(existing) = app.get_webview_window(GOOGLE_PHOTOS_WINDOW_LABEL) {
+            existing.show().map_err(|e| e.to_string())?;
+            existing.set_focus().map_err(|e| e.to_string())?;
+            if let Ok(mut s) = session_state.lock() {
                 s.webview_open = true;
-                s.last_url = Some(url_str.clone());
-                if logged_in {
-                    s.google_session_detected = true;
+            }
+            return Ok(());
+        }
+
+        let profile_dir = isolated_profile_dir(app);
+        let parsed_url: url::Url = GOOGLE_PHOTOS_URL
+            .parse()
+            .map_err(|e: url::ParseError| e.to_string())?;
+
+        let app_for_load = app.clone();
+        let state_for_load = Arc::clone(&session_state);
+        let state_for_close = Arc::clone(&session_state);
+        let app_for_close = app.clone();
+
+        let window = WebviewWindowBuilder::new(
+            app,
+            GOOGLE_PHOTOS_WINDOW_LABEL,
+            WebviewUrl::External(parsed_url),
+        )
+        .title("Google Photos — Isolated Session")
+        .inner_size(1160.0, 800.0)
+        .min_inner_size(480.0, 600.0)
+        .data_directory(profile_dir)
+        .initialization_script(BRIDGE_JS)
+        .on_page_load(move |_webview, payload| {
+            if let PageLoadEvent::Finished = payload.event() {
+                let url_str = payload.url().to_string();
+                let is_photos = url_str.starts_with("https://photos.google.com");
+                let is_login = url_str.contains("accounts.google.com");
+                let logged_in = is_photos && !is_login;
+
+                if let Ok(mut s) = state_for_load.lock() {
+                    s.webview_open = true;
+                    s.last_url = Some(url_str.clone());
+                    if logged_in {
+                        s.google_session_detected = true;
+                    }
                 }
+
+                let evt = BrowserBridgeEvent {
+                    event_type: "page_loaded".to_string(),
+                    url: url_str,
+                    logged_in,
+                    account_hint: None,
+                    item_count_visible: None,
+                    rate_limited: false,
+                };
+                let _ = app_for_load.emit("browser-event", evt);
             }
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
 
-            let evt = BrowserBridgeEvent {
-                event_type: "page_loaded".to_string(),
-                url: url_str,
-                logged_in,
-                account_hint: None,
-                item_count_visible: None,
-                rate_limited: false,
-            };
-            let _ = app_for_load.emit("browser-event", evt);
-        }
-    })
-    .build()
-    .map_err(|e| e.to_string())?;
-
-    window.on_window_event(move |event| {
-        if let tauri::WindowEvent::Destroyed = event {
-            if let Ok(mut s) = state_for_close.lock() {
-                s.webview_open = false;
+        window.on_window_event(move |event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                if let Ok(mut s) = state_for_close.lock() {
+                    s.webview_open = false;
+                }
+                let _ = app_for_close.emit("browser-closed", ());
             }
-            let _ = app_for_close.emit("browser-closed", ());
-        }
-    });
+        });
 
-    if let Ok(mut s) = session_state.lock() {
-        s.webview_open = true;
+        if let Ok(mut s) = session_state.lock() {
+            s.webview_open = true;
+        }
+
+        Ok(())
     }
-
-    Ok(())
 }
 
 pub fn close_isolated_browser(
