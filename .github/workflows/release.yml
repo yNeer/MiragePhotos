@@ -158,16 +158,30 @@ jobs:
           fi
           cargo tauri android build --apk --target aarch64
 
+      - name: Sign Android APK
+        run: |
+          KEYSTORE="/tmp/miragephotos-release.jks"
+          keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android \
+            -alias miragephotos -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=MiragePhotos, O=yNeer, C=US"
+          UNSIGNED=$(ls src-tauri/gen/android/app/build/outputs/apk/universal/release/*-unsigned.apk | head -n 1)
+          ALIGNED="/tmp/MiragePhotos-aligned.apk"
+          SIGNED="src-tauri/gen/android/app/build/outputs/apk/universal/release/MiragePhotos-android-universal.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 "$UNSIGNED" "$ALIGNED"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android --out "$SIGNED" "$ALIGNED"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$SIGNED"
+          rm -f "$UNSIGNED" "$ALIGNED" "$KEYSTORE"
+
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: miragephotos-android-apk
-          path: src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
+          path: src-tauri/gen/android/app/build/outputs/apk/universal/release/MiragePhotos-android-universal.apk
 
       - name: Attach APK to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk
+          files: src-tauri/gen/android/app/build/outputs/apk/universal/release/MiragePhotos-android-universal.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
