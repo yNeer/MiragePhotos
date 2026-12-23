@@ -208,3 +208,32 @@ pub async fn discover_desktops() -> Result<Vec<gphotos_core::DiscoveredDesktop>,
         .map_err(format_js_error)?;
     serde_wasm_bindgen::from_value(res).map_err(|e| e.to_string())
 }
+
+pub async fn scroll_older_photos() -> Result<(), String> {
+    invoke("scroll_older_photos", JsValue::UNDEFINED)
+        .await
+        .map(|_| ())
+        .map_err(format_js_error)
+}
+
+#[wasm_bindgen(inline_js = r#"
+export function on_media_updated(cb) {
+    if (window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen) {
+        window.__TAURI__.event.listen("media-updated", () => cb());
+    }
+}
+export function attach_scroll_bottom(cb) {
+    window.addEventListener("scroll", () => {
+        const doc = document.documentElement;
+        if ((window.innerHeight + window.scrollY) >= (doc.scrollHeight - 240)) {
+            cb();
+        }
+    }, { passive: true });
+}
+"#)]
+extern "C" {
+    #[wasm_bindgen]
+    pub fn on_media_updated(cb: &Closure<dyn FnMut()>);
+    #[wasm_bindgen]
+    pub fn attach_scroll_bottom(cb: &Closure<dyn FnMut()>);
+}

@@ -7,6 +7,7 @@ use gphotos_core::{
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::collections::{BTreeMap, HashSet};
+use wasm_bindgen::prelude::*;
 
 #[component]
 pub fn PhotosPage(
@@ -19,6 +20,8 @@ pub fn PhotosPage(
 ) -> impl IntoView {
     let (tier_filter, set_tier_filter) = signal::<Option<StorageTier>>(None);
     let (kind_filter, set_kind_filter) = signal::<Option<MediaKind>>(None);
+    let (page_limit, set_page_limit) = signal::<u32>(120);
+    let (loading_older, set_loading_older) = signal(false);
     let (query_result, set_query_result) = signal::<Option<MediaQueryResult>>(None);
     let (selected_ids, set_selected_ids) = signal::<HashSet<String>>(HashSet::new());
     let (dl_snapshot, set_dl_snapshot) = signal::<Option<DownloadQueueSnapshot>>(None);
@@ -32,11 +35,13 @@ pub fn PhotosPage(
         let q = search_query.get();
         let tier = tier_filter.get();
         let kind = kind_filter.get();
+        let limit = page_limit.get();
         spawn_local(async move {
             let filter = MediaFilter {
                 search_query: if q.trim().is_empty() { None } else { Some(q) },
                 storage_tier: tier,
                 media_kind: kind,
+                limit: Some(limit),
                 ..Default::default()
             };
             if let Ok(res) = tauri_ipc::query_media(filter).await {
@@ -48,11 +53,39 @@ pub fn PhotosPage(
         });
     };
 
+    let load_older = move || {
+        if loading_older.get_untracked() {
+            return;
+        }
+        set_loading_older.set(true);
+        set_page_limit.update(|l| *l = (*l + 120).min(2000));
+        spawn_local(async move {
+            let _ = tauri_ipc::scroll_older_photos().await;
+            set_loading_older.set(false);
+        });
+    };
+
     Effect::new(move |_| {
         let _ = search_query.get();
         let _ = tier_filter.get();
         let _ = kind_filter.get();
+        let _ = page_limit.get();
         load_media();
+    });
+
+    Effect::new(move |_| {
+        let on_upd = Closure::wrap(Box::new(move || {
+            load_media();
+            on_refresh.run(());
+        }) as Box<dyn FnMut()>);
+        tauri_ipc::on_media_updated(&on_upd);
+        on_upd.forget();
+
+        let on_scroll = Closure::wrap(Box::new(move || {
+            load_older();
+        }) as Box<dyn FnMut()>);
+        tauri_ipc::attach_scroll_bottom(&on_scroll);
+        on_scroll.forget();
     });
 
     let on_seed_demo = move |_| {

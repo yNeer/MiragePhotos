@@ -171,19 +171,41 @@ pub fn App() -> impl IntoView {
 
             <main class="main-container">
                 <header class="top-app-bar">
-                    <div class="search-pill">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <form
+                        class="search-pill"
+                        on:submit=move |ev| {
+                            ev.prevent_default();
+                            set_active_tab.set(NavTab::Photos);
+                            set_search_query.update(|q| *q = q.trim().to_string());
+                        }
+                    >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink: 0;">
                             <circle cx="11" cy="11" r="8"/>
                             <path d="m21 21-4.3-4.3"/>
                         </svg>
                         <input
                             class="search-input"
-                            type="text"
+                            type="search"
+                            enterkeyhint="search"
                             placeholder="Search filenames, people/faces, or dates..."
                             prop:value=move || search_query.get()
-                            on:input=move |ev| set_search_query.set(event_target_value(&ev))
+                            on:input=move |ev| {
+                                set_search_query.set(event_target_value(&ev));
+                                set_active_tab.set(NavTab::Photos);
+                            }
                         />
-                    </div>
+                        {move || (!search_query.get().is_empty()).then(|| view! {
+                            <button
+                                type="button"
+                                class="search-clear-btn"
+                                title="Clear search"
+                                on:click=move |_| set_search_query.set(String::new())
+                            >
+                                "✕"
+                            </button>
+                        })}
+                        <button type="submit" class="search-submit-btn">"Search"</button>
+                    </form>
 
                     <span class=move || {
                         let connected = app_state.get().map(|s| s.google_session_detected).unwrap_or(false);

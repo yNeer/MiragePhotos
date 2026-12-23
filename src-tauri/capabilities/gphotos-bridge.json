@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "gphotos-bridge",
+  "description": "Allow the passive Google Photos DOM bridge to ingest indexed media items",
+  "windows": ["main", "gphotos-browser"],
+  "remote": {
+    "urls": ["https://photos.google.com/*"]
+  },
+  "permissions": [
+    "core:default",
+    "core:event:default"
+  ]
+}

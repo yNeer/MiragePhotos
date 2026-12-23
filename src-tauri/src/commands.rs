@@ -1,5 +1,6 @@
 use crate::browser::{
-    close_isolated_browser, isolated_profile_dir, open_isolated_browser, BrowserSessionState,
+    close_isolated_browser, isolated_profile_dir, open_isolated_browser,
+    scroll_browser_for_older_photos, BrowserSessionState,
 };
 use crate::db::Database;
 use crate::dedup::find_local_duplicates;
@@ -13,7 +14,7 @@ use gphotos_core::{
 };
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct SharedAppState {
     pub db: Arc<Database>,
@@ -118,9 +119,22 @@ pub fn query_media(
 #[tauri::command]
 pub fn ingest_media_items(
     items: Vec<MediaItem>,
+    app: AppHandle,
     state: State<'_, SharedAppState>,
 ) -> Result<usize, String> {
-    state.db.upsert_media_items(&items).map_err(|e| e.to_string())
+    let count = state.db.upsert_media_items(&items).map_err(|e| e.to_string())?;
+    if count > 0 {
+        if let Ok(mut b) = state.browser.lock() {
+            b.google_session_detected = true;
+        }
+        let _ = app.emit("media-updated", count);
+    }
+    Ok(count)
+}
+
+#[tauri::command]
+pub fn scroll_older_photos(app: AppHandle) -> Result<(), String> {
+    scroll_browser_for_older_photos(&app)
 }
 
 #[tauri::command]

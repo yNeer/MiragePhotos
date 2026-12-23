@@ -42,6 +42,7 @@ pub fn run() {
             commands::close_google_photos_webview,
             commands::query_media,
             commands::ingest_media_items,
+            commands::scroll_older_photos,
             commands::seed_demo_library,
             commands::check_local_duplicates,
             commands::start_bulk_download,
